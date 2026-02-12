@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Memory Game Fixed</title>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #e0f7fa;
+            --accent-color: #ff4081;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        .game-container {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            padding: 20px;
+            transition: opacity 0.5s;
+        }
+
+        .card {
+            width: 100px;
+            height: 100px;
+            perspective: 1000px;
+        }
+
+        .card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+            transform-style: preserve-3d;
+        }
+
+        .card.flipped .card-inner {
+            transform: rotateY(180deg);
+        }
+
+        .card-front, .card-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            border-radius: 10px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+
+        .card-back {
+            background-image: url('https://i.ibb.co/wrWtc96K/dd1bde7b834389a3f1f53ec8d5c37072.jpg');
+            background-size: cover;
+        }
+
+        .card-front {
+            background-size: cover;
+            transform: rotateY(180deg);
+        }
+
+        /* Анімація наближення */
+        .zoom-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(224, 247, 250, 0.9);
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            animation: fadeIn 0.5s forwards;
+        }
+
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        .zoomed-image {
+            width: 250px;
+            height: 250px;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            background-size: cover;
+            transform: scale(0.5);
+            animation: zoomIn 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        @keyframes zoomIn { to { transform: scale(1); } }
+
+        .btn-ok {
+            background-color: var(--accent-color);
+            color: white;
+            border: none;
+            padding: 15px 60px;
+            border-radius: 30px;
+            font-size: 20px;
+            font-weight: bold;
+            margin-top: 30px;
+            cursor: pointer;
+            box-shadow: 0 5px 15px rgba(255, 64, 129, 0.4);
+        }
+
+        /* Модальне вікно форми */
+        #modal-form {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8);
+            align-items: center;
+            justify-content: center;
+            z-index: 2000;
+        }
+
+        .form-content {
+            background: white;
+            padding: 30px;
+            border-radius: 20px;
+            width: 80%;
+            max-width: 300px;
+            text-align: center;
+        }
+
+        input {
+            width: 100%;
+            padding: 12px;
+            margin: 10px 0;
+            border: 2px solid #eee;
+            border-radius: 10px;
+            outline: none;
+        }
+
+        .btn-insight {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            border-radius: 10px;
+            width: 100%;
+            font-weight: bold;
+        }
+
+        #checkmark {
+            display: none;
+            font-size: 60px;
+            color: #4CAF50;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-container" id="board"></div>
+
+    <div class="zoom-overlay" id="zoom-view">
+        <div class="zoomed-image" id="zoomed-img"></div>
+        <button class="btn-ok" onclick="showForm()">ОК</button>
+    </div>
+
+    <div id="modal-form">
+        <div class="form-content">
+            <div id="inputs-area">
+                <input type="email" id="email" placeholder="Email">
+                <input type="tel" id="phone" placeholder="Number">
+                <button class="btn-insight" onclick="finishAll()">Get insights</button>
+            </div>
+            <div id="checkmark">✔</div>
+        </div>
+    </div>
+
+    <script>
+        const imgUrls = [
+            'https://i.ibb.co/6cDTwhMB/500788de1fa79d971d139985916b89ac.jpg',
+            'https://i.ibb.co/Fk0q200h/2c9306974fa4f102b52c508e70cdbd2a.jpg',
+            'https://i.ibb.co/xSpSCdny/b5f47747db10e90626781e92dd612518.jpg',
+            'https://i.ibb.co/WrNHkSN/f4cfd9dab9c42f0f67d20797d288b089.jpg',
+            'https://i.ibb.co/xc1ZzYV/5136ef02794cae58b8fb42a7ab96469c.jpg'
+        ];
+
+        // Збереження позицій (статичний рандом)
+        function getPersistentLayout() {
+            const saved = localStorage.getItem('game_layout');
+            if (saved) return JSON.parse(saved);
+
+            let layout = [...imgUrls.slice(0,4), ...imgUrls.slice(0,4), imgUrls[4]];
+            layout.sort(() => Math.random() - 0.5);
+            localStorage.setItem('game_layout', JSON.stringify(layout));
+            return layout;
+        }
+
+        const layout = getPersistentLayout();
+        const board = document.getElementById('board');
+        let flipped = [];
+
+        layout.forEach((src, i) => {
+            const card = document.createElement('div');
+            card.className = 'card';
+            card.innerHTML = `<div class="card-inner">
+                <div class="card-back"></div>
+                <div class="card-front" style="background-image:url('${src}')"></div>
+            </div>`;
+            card.onclick = () => {
+                if (flipped.length < 2 && !card.classList.contains('flipped')) {
+                    card.classList.add('flipped');
+                    flipped.push({el: card, src: src});
+                    if (flipped.length === 2) checkMatch();
+                }
+            };
+            board.appendChild(card);
+        });
+
+        function checkMatch() {
+            if (flipped[0].src === flipped[1].src) {
+                const winningSrc = flipped[0].src;
+                setTimeout(() => {
+                    confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+                    showZoom(winningSrc);
+                }, 600);
+            } else {
+                setTimeout(() => {
+                    flipped.forEach(c => c.el.classList.remove('flipped'));
+                    flipped = [];
+                }, 1000);
+            }
+        }
+
+        function showZoom(src) {
+            document.getElementById('zoomed-img').style.backgroundImage = `url('${src}')`;
+            document.getElementById('zoom-view').style.display = 'flex';
+        }
+
+        function showForm() {
+            document.getElementById('zoom-view').style.display = 'none';
+            document.getElementById('modal-form').style.display = 'flex';
+        }
+
+        function finishAll() {
+            const e = document.getElementById('email').value;
+            const p = document.getElementById('phone').value;
+            if(!e || !p) return alert("Fill fields!");
+
+            document.getElementById('inputs-area').style.display = 'none';
+            document.getElementById('checkmark').style.display = 'block';
+
+            // Масивне конфеті
+            let end = Date.now() + 3000;
+            (function frame() {
+                confetti({ particleCount: 7, angle: 60, spread: 55, origin: { x: 0 } });
+                confetti({ particleCount: 7, angle: 120, spread: 55, origin: { x: 1 } });
+                if (Date.now() < end) requestAnimationFrame(frame);
+            }());
+        }
+    </script>
+</body>
+</html>
